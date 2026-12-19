@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="冬休み宿題">
+<meta name="theme-color" content="#05070d">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<title>冬休み宿題ダッシュボード</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+:root {
+  --bg:#05070d; --grid-line:rgba(255,255,255,0.035);
+  --surface:#0d1220; --surface-2:#131a2c; --track:#1b2336;
+  --border:rgba(255,255,255,0.08); --text:#f5f7ff; --text-muted:#8d96b8;
+  --good:#39ff6a; --accent:#00e5ff; --pink:#ff2ee6; --warn:#ffb020;
+}
+html, body {
+  min-height:100vh;
+  background:
+    radial-gradient(ellipse 800px 400px at 50% 0%, rgba(0,180,255,0.16), transparent 65%),
+    repeating-linear-gradient(0deg, var(--grid-line) 0 1px, transparent 1px 40px),
+    repeating-linear-gradient(90deg, var(--grid-line) 0 1px, transparent 1px 40px),
+    var(--bg);
+  color:var(--text);
+  font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", sans-serif;
+}
+.page { max-width:480px; margin:0 auto; padding-bottom:calc(90px + env(safe-area-inset-bottom,0px)); }
+header { text-align:center; padding:calc(22px + env(safe-area-inset-top,0px)) 20px 4px; }
+h1 {
+  font-size:1.3rem; font-weight:800; letter-spacing:0.02em;
+  background:linear-gradient(90deg,#9fe8ff,#00e5ff 40%,#b26bff);
+  -webkit-background-clip:text; background-clip:text; color:transparent;
+  filter:drop-shadow(0 0 10px rgba(0,229,255,0.35));
+}
+header p { margin-top:4px; font-size:0.75rem; color:var(--text-muted); }
+.sync { font-size:0.7rem; color:var(--text-muted); text-align:center; min-height:1em; margin-top:2px; }
+
+/* ── 共通カード ── */
+.box { margin:14px 16px; background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:16px; }
+.box h2 { font-size:0.8rem; color:var(--text-muted); letter-spacing:0.08em; margin-bottom:10px; font-weight:700; }
+
+/* ── カウントダウン ── */
+.count { text-align:center; box-shadow:0 0 24px rgba(0,229,255,0.08); }
+.count-label { font-size:0.8rem; color:var(--text-muted); }
+.count-num { font-size:2.8rem; font-weight:800; color:#fff; text-shadow:0 0 18px rgba(0,229,255,0.55); line-height:1.2; }
+.count-num small { font-size:1rem; margin-left:4px; }
+.count-sub { font-size:0.78rem; color:var(--text-muted); margin-top:4px; }
+.hero-track { height:10px; border-radius:6px; background:var(--track); overflow:hidden; margin-top:14px; }
+.hero-fill { height:100%; border-radius:6px; background:linear-gradient(90deg,#00e5ff,#b26bff); box-shadow:0 0 12px rgba(178,107,255,0.7); transition:width .5s; }
+.hero-cap { display:flex; justify-content:space-between; font-size:0.75rem; color:var(--text-muted); margin-top:6px; }
+
+/* ── チェック行 ── */
+.check {
+  display:flex; align-items:center; gap:12px; width:100%; text-align:left;
+  background:var(--surface-2); border:1px solid var(--border); border-radius:12px;
+  color:var(--text); font-size:0.95rem; padding:12px 14px; min-height:48px; margin-bottom:8px; cursor:pointer;
+}
+.check:last-child { margin-bottom:0; }
+.check .mark {
+  flex:none; width:26px; height:26px; border-radius:50%; border:2px solid #3a4565;
+  display:flex; align-items:center; justify-content:center; font-weight:900; font-size:0.9rem; color:transparent;
+}
+.check.on { border-color:rgba(57,255,106,0.45); }
+.check.on .mark { background:var(--good); border-color:var(--good); color:#05070d; box-shadow:0 0 10px rgba(57,255,106,0.6); }
+.check .tag { font-size:0.68rem; color:var(--text-muted); margin-left:auto; flex:none; }
+.check:disabled { opacity:0.6; }
+
+/* ── 予定 ── */
+.event { display:flex; gap:8px; align-items:center; font-size:0.9rem; padding:4px 0; }
+.event .dot { width:8px; height:8px; border-radius:50%; background:var(--pink); box-shadow:0 0 8px var(--pink); flex:none; }
+.event.church .dot { background:var(--warn); box-shadow:0 0 8px var(--warn); }
+.muted { color:var(--text-muted); font-size:0.85rem; }
+
+/* ── 残りの課題 ── */
+.todo { display:flex; align-items:center; gap:10px; width:100%; text-align:left; background:none; border:none; border-bottom:1px solid var(--border); color:var(--text); padding:10px 2px; cursor:pointer; }
+.todo:last-child { border-bottom:none; }
+.subj { flex:none; font-size:0.68rem; font-weight:800; padding:3px 8px; border-radius:20px; color:#05070d; background:var(--c,#8d96b8); }
+.todo .t { flex:1; min-width:0; font-size:0.88rem; }
+.todo .s { flex:none; font-size:0.75rem; color:var(--text-muted); }
+
+/* ── 課題カード ── */
+.task { border-color:var(--c-dim, var(--border)); }
+.task-top { display:flex; align-items:center; gap:8px; margin-bottom:4px; }
+.task-name { font-weight:700; font-size:1rem; flex:1; min-width:0; }
+.badge { font-size:0.68rem; font-weight:800; color:var(--good); background:rgba(57,255,106,0.12); border:1px solid rgba(57,255,106,0.4); border-radius:20px; padding:3px 9px; white-space:nowrap; }
+.note { font-size:0.76rem; color:var(--warn); margin-bottom:10px; line-height:1.5; }
+.stage { background:var(--surface-2); border-radius:12px; padding:12px; margin-top:10px; }
+.stage-h { display:flex; justify-content:space-between; align-items:baseline; font-size:0.82rem; font-weight:700; margin-bottom:8px; }
+.stage-h span:last-child { color:var(--text-muted); font-weight:400; font-size:0.76rem; }
+.track { height:8px; border-radius:5px; background:var(--track); overflow:hidden; margin-bottom:10px; }
+.fill { height:100%; border-radius:5px; background:var(--c); box-shadow:0 0 8px var(--c); transition:width .4s; }
+.row { display:flex; gap:8px; align-items:center; }
+.row .sep { color:var(--text-muted); font-size:0.85rem; flex:none; }
+input.num, input.txt, input.date {
+  flex:1; min-width:0; background:#0a0f1c; border:1px solid var(--border); border-radius:10px;
+  color:var(--text); font-size:1rem; font-weight:700; padding:10px 12px; min-height:44px; outline:none;
+  -webkit-appearance:none; appearance:none; font-family:inherit;
+}
+input.date { color-scheme:dark; }
+input:focus { border-color:var(--c, var(--accent)); }
+.btn {
+  flex:none; background:var(--c, var(--accent)); color:#05070d; border:none; border-radius:10px;
+  font-weight:800; font-size:0.88rem; padding:10px 16px; min-height:44px; cursor:pointer;
+}
+.btn:disabled { opacity:0.5; }
+.btn.ghost { background:none; border:1px solid var(--border); color:var(--text-muted); font-weight:600; font-size:0.76rem; min-height:34px; padding:6px 10px; }
+.hist { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+.chip { font-size:0.72rem; background:#0a0f1c; border:1px solid var(--border); border-radius:20px; padding:3px 9px; color:var(--text-muted); }
+.chip b { color:var(--text); }
+.chip.pass b { color:var(--good); }
+.hint { font-size:0.72rem; color:var(--text-muted); margin-top:8px; line-height:1.5; }
+.field-label { font-size:0.74rem; color:var(--text-muted); margin:10px 0 4px; }
+
+/* ── カレンダー ── */
+.cal-head, .cal { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; }
+.cal-head div { text-align:center; font-size:0.68rem; color:var(--text-muted); padding-bottom:4px; }
+.cal-head div:first-child { color:#ff7a90; } .cal-head div:last-child { color:#7ab8ff; }
+.day {
+  position:relative; aspect-ratio:1/1.15; background:var(--surface-2); border:1px solid var(--border); border-radius:10px;
+  color:var(--text); font-size:0.8rem; display:flex; flex-direction:column; align-items:center; justify-content:flex-start;
+  padding-top:5px; cursor:pointer; font-family:inherit;
+}
+.day.out { background:none; border-color:transparent; color:#3a4565; cursor:default; }
+.day.today { border-color:var(--accent); box-shadow:0 0 10px rgba(0,229,255,0.4); }
+.day.sel { background:#1d2a48; }
+.day.ev::after { content:''; position:absolute; top:4px; right:4px; width:6px; height:6px; border-radius:50%; background:var(--pink); }
+.day.church::before { content:'⛪'; position:absolute; bottom:2px; left:3px; font-size:0.6rem; }
+.day .m { font-size:0.58rem; color:var(--text-muted); line-height:1; }
+.dots { display:flex; gap:3px; margin-top:auto; margin-bottom:6px; }
+.dots i { width:6px; height:6px; border-radius:50%; background:#2a3352; }
+.dots i.n { background:#00e5ff; } .dots i.h { background:#39ff6a; } .dots i.p { background:#b26bff; }
+.legend { display:flex; gap:12px; justify-content:center; font-size:0.7rem; color:var(--text-muted); margin-top:10px; flex-wrap:wrap; }
+.legend span::before { content:''; display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:4px; background:var(--lc); }
+.stats { display:flex; gap:8px; }
+.stat { flex:1; background:var(--surface-2); border-radius:12px; padding:10px; text-align:center; }
+.stat b { display:block; font-size:1.4rem; }
+.stat span { font-size:0.7rem; color:var(--text-muted); }
+
+/* ── タブバー ── */
+nav {
+  position:fixed; left:0; right:0; bottom:0; z-index:100;
+  background:rgba(8,11,20,0.94); border-top:1px solid var(--border);
+  padding:6px 0 calc(6px + env(safe-area-inset-bottom,0px)); backdrop-filter:blur(8px);
+}
+nav .in { max-width:480px; margin:0 auto; display:flex; }
+nav button { flex:1; background:none; border:none; color:var(--text-muted); font-size:0.72rem; font-weight:700; padding:6px 0; cursor:pointer; font-family:inherit; }
+nav button .ic { display:block; font-size:1.3rem; margin-bottom:2px; filter:grayscale(1) opacity(.6); }
+nav button.on { color:var(--accent); }
+nav button.on .ic { filter:none; }
+
+.loading, .setup { text-align:center; color:var(--text-muted); padding:44px 20px; font-size:0.9rem; line-height:1.8; }
+.toast {
+  position:fixed; bottom:calc(80px + env(safe-area-inset-bottom,0px)); left:50%; transform:translateX(-50%) translateY(16px);
+  background:#12172b; color:#fff; border:1px solid rgba(0,229,255,0.4); padding:10px 20px; border-radius:20px;
+  font-size:0.85rem; font-weight:700; opacity:0; transition:opacity .25s, transform .25s; pointer-events:none; z-index:200;
+  max-width:90vw; text-align:center;
+}
+.toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>❄ 冬休み宿題ダッシュボード ❄</h1>
+    <p>1/8 基礎学力テストに向けて、コツコツいこう</p>
+    <div class="sync" id="sync"></div>
+  </header>
+  <main id="view"><div class="loading">読み込み中…</div></main>
+</div>
+
+<nav><div class="in">
+  <button data-tab="today"><span class="ic">☀️</span>今日</button>
+  <button data-tab="tasks"><span class="ic">📚</span>課題</button>
+  <button data-tab="cal"><span class="ic">📅</span>カレンダー</button>
+</div></nav>
+<div id="toast" class="toast"></div>
+
+<script>
+// デプロイ後、GASのウェブアプリURLをここに貼り付ける（DEPLOY.md参照）
+const GAS_URL = '';
+
+// ============================================================
+// 固定データ（学年通信 第8号 2026-12-18 より）
+// ============================================================
+const START = '2026-12-19';
+const END = '2027-01-08';
+const TEST_DAY = '2027-01-08';
+const PASS = 60; // 基礎学力テストの合格ライン
+
+const SUBJ_COLORS = {
+  '国語':'#ff5fa2', '数学':'#22e07a', '英語':'#b26bff', '聖書':'#ffb020',
+  '理科':'#00e5ff', '技術':'#8fa3ff', '保体':'#ff8a3d', '情報':'#ffe135', '社会':'#5fd4ff', '家庭':'#7dffb0',
+};
+
+// type: two = ①1周目 → ②正答率 / pct = ％ / steps = 段階チェック
+const TASKS = [
+  { id:'kanji', subj:'国語', name:'ステップ別常用漢字 P.80〜88', type:'two', unit:'ページ', total:9,
+    note:'1/8テスト範囲。授業の小テストで扱わない「読み」も練習する', defN:'' },
+  { id:'calc', subj:'数学', name:'計算問題20題', type:'two', unit:'題', total:20,
+    note:'1/8テスト範囲。新年最初の数学の授業で提出', defN:20 },
+  { id:'mtest', subj:'数学', name:'1・2学期 中間・期末テストの解き直し（表面）', type:'two', unit:'回分', total:4,
+    note:'1/8テスト範囲（1学期中間・期末、2学期中間・期末の4回分）', defN:'' },
+  { id:'verb', subj:'英語', name:'不規則変化動詞一覧表', type:'two', unit:'%', total:100, firstLabel:'① 一通り覚える',
+    note:'1/8テスト範囲', defN:'' },
+  { id:'eprint', subj:'英語', name:'基礎学力テスト勉強用プリント', type:'pct',
+    note:'最初の英語の授業で提出' },
+  { id:'bible', subj:'聖書', name:'教会礼拝出席レポート', type:'steps',
+    steps:['行く教会を調べる','日時を決める','教会に行く','レポートを書く'], church:true,
+    note:'学校で配られた用紙に書く。1月最初の聖書の授業で提出' },
+  { id:'sci', subj:'理科', name:'今習っている分野の復習', type:'pct', note:'3学期に備えて' },
+  { id:'classi', subj:'技術', name:'歌詞打ちリクエストをClassiのアンケートで入力', type:'steps', steps:['入力した'] },
+  { id:'jump', subj:'保体', name:'縄跳び', type:'steps', steps:['縄跳びを用意する','連続2分間跳び','二重跳び'],
+    note:'3学期の授業で実施' },
+  { id:'manga', subj:'情報', name:'友達の「4コマ作品」を3つ見る', type:'steps', steps:['1つ目','2つ目','3つ目'] },
+];
+
+const HABITS = [
+  { id:'news',  subj:'社会', label:'ニュースを見た', dot:'n' },
+  { id:'paper', subj:'社会', label:'新聞を読んだ（できたら）', dot:'p' },
+  { id:'help',  subj:'家庭', label:'家のお手伝いをした', dot:'h' },
+];
+
+const EVENTS = {
+  '2026-12-22':['終業（クリスマス礼拝）'],
+  '2026-12-24':['クリスマス・イブ'],
+  '2026-12-25':['クリスマス','1/5まで学校に入れません'],
+  '2027-01-01':['元日'],
+  '2027-01-07':['始業・新2年生の生徒証の写真（髪を結ぶ・前髪を目にかけない）'],
+  '2027-01-08':['基礎学力テスト（国語・数学・英語）'],
+};
+
+// ============================================================
+// 状態
+// ============================================================
+const CACHE_KEY = 'fuyuyasumi_dashboard_cache_v1';
+const TAB_KEY = 'fuyuyasumi_dashboard_tab_v1';
+let data = {};          // { 'task:kanji': {...}, 'day:2026-12-23': {...} }
+let pending = 0;        // 送信中の件数
+let tab = 'today';
+let selDay = null;
+const TODAY = (() => {
+  const q = new URLSearchParams(location.search).get('today');
+  if (q && /^\d{4}-\d{2}-\d{2}$/.test(q)) return q;
+  const d = new Date();
+  return ymd(d);
+})();
+
+function ymd(d) {
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+function parseYmd(s) { const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); }
+function addDays(s, n) { const d = parseYmd(s); d.setDate(d.getDate()+n); return ymd(d); }
+function diffDays(a, b) { return Math.round((parseYmd(b) - parseYmd(a)) / 86400000); }
+function md(s) { const d = parseYmd(s); return `${d.getMonth()+1}/${d.getDate()}`; }
+function wd(s) { return '日月火水木金土'[parseYmd(s).getDay()]; }
+function inRange(s) { return s >= START && s <= END; }
+
+const T = id => data['task:'+id] || {};
+const D = day => data['day:'+day] || {};
+
+// ============================================================
+// 進み具合の計算
+// ============================================================
+function latestScore(t) {
+  const s = T(t.id).scores;
+  if (!Array.isArray(s) || !s.length) return null;
+  const last = s[s.length-1];
+  return last.n > 0 ? Math.round(last.c / last.n * 100) : null;
+}
+function bestScore(t) {
+  const s = T(t.id).scores;
+  if (!Array.isArray(s) || !s.length) return null;
+  return Math.max(...s.map(x => x.n > 0 ? Math.round(x.c / x.n * 100) : 0));
+}
+function progressOf(t) {
+  const v = T(t.id);
+  if (t.type === 'two') {
+    const r1 = Math.min((v.first || 0) / t.total, 1);
+    const sc = latestScore(t);
+    return 0.5 * r1 + 0.5 * (sc == null ? 0 : sc / 100);
+  }
+  if (t.type === 'pct') return Math.min((v.p || 0) / 100, 1);
+  return t.steps.filter((_, i) => v['s'+i]).length / t.steps.length;
+}
+function statusText(t) {
+  const v = T(t.id);
+  if (t.type === 'two') {
+    const first = v.first || 0;
+    if (first < t.total) return `${t.firstLabel ? '覚える' : '1周目'} ${first}${t.unit==='%'?'%':'/'+t.total}`;
+    const sc = latestScore(t);
+    return sc == null ? '正答率をはかろう' : `正答率 ${sc}%`;
+  }
+  if (t.type === 'pct') return `${v.p || 0}%`;
+  const done = t.steps.filter((_, i) => v['s'+i]).length;
+  if (done >= t.steps.length) return '完了';
+  return `次：${t.steps.find((_, i) => !v['s'+i])}`;
+}
+function isDone(t) {
+  if (t.type === 'two') { const sc = latestScore(t); return (T(t.id).first||0) >= t.total && sc === 100; }
+  return progressOf(t) >= 1;
+}
+function churchDay() { const d = T('bible').date; return (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) ? d : null; }
+function eventsOf(day) {
+  const list = (EVENTS[day] || []).map(t => ({ t, c:false }));
+  if (churchDay() === day) {
+    const name = T('bible').church;
+    list.push({ t: '教会に行く日' + (name ? `（${name}）` : ''), c:true });
+  }
+  return list;
+}
+
+// ============================================================
+// 描画
+// ============================================================
+const view = document.getElementById('view');
+
+function render() {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  if (tab === 'today') view.innerHTML = renderToday();
+  else if (tab === 'tasks') view.innerHTML = renderTasks();
+  else view.innerHTML = renderCal();
+}
+
+function subjTag(s) { return `<span class="subj" style="--c:${SUBJ_COLORS[s]||'#8d96b8'}">${esc(s)}</span>`; }
+
+function habitChecks(day) {
+  const v = D(day);
+  return HABITS.map(h => `
+    <button class="check ${v[h.id] ? 'on' : ''}" data-act="habit" data-day="${day}" data-h="${h.id}">
+      <span class="mark">✓</span><span>${esc(h.label)}</span><span class="tag">${esc(h.subj)}</span>
+    </button>`).join('');
+}
+
+function renderToday() {
+  const left = diffDays(TODAY, TEST_DAY);
+  const total = TASKS.reduce((s, t) => s + progressOf(t), 0) / TASKS.length;
+  const pct = Math.round(total * 100);
+  let countHtml;
+  if (left > 0) countHtml = `<div class="count-label">基礎学力テスト（1/8 金）まで</div><div class="count-num">あと ${left}<small>日</small></div>`;
+  else if (left === 0) countHtml = `<div class="count-label">今日は</div><div class="count-num" style="font-size:1.8rem">基礎学力テスト！</div><div class="count-sub">60点以上で合格。がんばれ！</div>`;
+  else countHtml = `<div class="count-label">基礎学力テスト</div><div class="count-num" style="font-size:1.8rem">おつかれさま！</div>`;
+
+  const evs = eventsOf(TODAY);
+  const evHtml = evs.length
+    ? evs.map(e => `<div class="event ${e.c?'church':''}"><span class="dot"></span>${esc(e.t)}</div>`).join('')
+    : `<div class="muted">特になし</div>`;
+
+  const nextEv = Object.keys(EVENTS).concat(churchDay() ? [churchDay()] : [])
+    .filter(d => d > TODAY).sort()[0];
+  const nextHtml = nextEv ? `<div class="muted" style="margin-top:8px">次の予定：${md(nextEv)}（${wd(nextEv)}） ${esc(eventsOf(nextEv).map(e=>e.t).join('・'))}</div>` : '';
+
+  const todos = TASKS.filter(t => !isDone(t));
+  const todoHtml = todos.length
+    ? todos.map(t => `<button class="todo" data-act="goto" data-id="${t.id}">${subjTag(t.subj)}<span class="t">${esc(t.name)}</span><span class="s">${esc(statusText(t))}</span></button>`).join('')
+    : `<div class="muted">全部おわり！すごい！</div>`;
+
+  return `
+    <section class="box count">
+      ${countHtml}
+      <div class="hero-track"><div class="hero-fill" style="width:${pct}%"></div></div>
+      <div class="hero-cap"><span>課題ぜんたいの進み具合</span><b>${pct}%</b></div>
+    </section>
+    <section class="box"><h2>今日の習慣（${md(TODAY)} ${wd(TODAY)}）</h2>${inRange(TODAY) ? habitChecks(TODAY) : '<div class="muted">冬休みの期間外です</div>'}</section>
+    <section class="box"><h2>今日の予定</h2>${evHtml}${nextHtml}</section>
+    <section class="box"><h2>まだ終わっていない課題（タップで開く）</h2>${todoHtml}</section>`;
+}
+
+function renderTasks() {
+  return TASKS.map(renderTask).join('') +
+    `<div class="muted" style="text-align:center;padding:4px 20px 10px">保存すると他の端末にも反映されます。見るときは画面を開き直してね。</div>`;
+}
+
+function renderTask(t) {
+  const c = SUBJ_COLORS[t.subj] || '#8d96b8';
+  const v = T(t.id);
+  const done = isDone(t);
+  let body = '';
+
+  if (t.type === 'two') {
+    const first = v.first || 0;
+    const r1 = Math.min(first / t.total, 1);
+    const firstDone = first >= t.total;
+    const scores = Array.isArray(v.scores) ? v.scores : [];
+    const sc = latestScore(t), best = bestScore(t);
+    body = `
+      <div class="stage">
+        <div class="stage-h"><span>${esc(t.firstLabel || '① 1周目（最低限1回解く）')}</span><span>${t.unit==='%' ? first+'%' : `${first} / ${t.total} ${esc(t.unit)}`}${firstDone ? ' ✓' : ''}</span></div>
+        <div class="track"><div class="fill" style="width:${r1*100}%"></div></div>
+        <div class="row">
+          <input class="num" inputmode="numeric" pattern="[0-9]*" value="${first}" id="in-${t.id}-first" aria-label="${esc(t.name)} 1周目">
+          <span class="sep">${t.unit==='%' ? '%' : '/ '+t.total+' '+esc(t.unit)}</span>
+          <button class="btn" data-act="first" data-id="${t.id}">保存</button>
+        </div>
+      </div>
+      <div class="stage">
+        <div class="stage-h"><span>② 正答率を上げる</span><span>${sc==null ? 'まだ記録なし' : `最新 ${sc}%・最高 ${best}%`}</span></div>
+        <div class="track"><div class="fill" style="width:${sc||0}%"></div></div>
+        <div class="row">
+          <input class="num" inputmode="numeric" pattern="[0-9]*" placeholder="正解" id="in-${t.id}-c" aria-label="正解の数">
+          <span class="sep">/</span>
+          <input class="num" inputmode="numeric" pattern="[0-9]*" placeholder="問題数" value="${t.defN}" id="in-${t.id}-n" aria-label="問題の数">
+          <button class="btn" data-act="score" data-id="${t.id}">記録</button>
+        </div>
+        ${scores.length ? `<div class="hist">${scores.map(s => {
+            const p = s.n > 0 ? Math.round(s.c/s.n*100) : 0;
+            return `<span class="chip ${p>=PASS?'pass':''}">${esc(md(String(s.d)))} <b>${p}%</b> (${s.c}/${s.n})</span>`;
+          }).join('')}</div>
+          <div style="margin-top:8px"><button class="btn ghost" data-act="pop" data-id="${t.id}">最後の記録を消す</button></div>` : ''}
+        <div class="hint">${firstDone ? '' : '1周目が終わったら、解き直して正解の数を記録しよう。'}合格ラインは${PASS}%、目指せ100%！</div>
+      </div>`;
+  } else if (t.type === 'pct') {
+    const p = v.p || 0;
+    body = `
+      <div class="stage">
+        <div class="stage-h"><span>進み具合</span><span>${p}%</span></div>
+        <div class="track"><div class="fill" style="width:${p}%"></div></div>
+        <div class="row">
+          <input class="num" inputmode="numeric" pattern="[0-9]*" value="${p}" id="in-${t.id}-p" aria-label="${esc(t.name)} 進み具合">
+          <span class="sep">%</span>
+          <button class="btn" data-act="pct" data-id="${t.id}">保存</button>
+        </div>
+      </div>`;
+  } else {
+    body = `<div class="stage">` + t.steps.map((s, i) => `
+      <button class="check ${v['s'+i] ? 'on' : ''}" data-act="step" data-id="${t.id}" data-i="${i}">
+        <span class="mark">✓</span><span>${t.steps.length > 1 && t.id !== 'manga' ? (i+1)+'. ' : ''}${esc(s)}</span>
+      </button>`).join('');
+    if (t.church) {
+      body += `
+        <div class="field-label">行く教会</div>
+        <input class="txt" maxlength="40" value="${esc(v.church || '')}" id="in-${t.id}-church" placeholder="教会の名前" aria-label="行く教会">
+        <div class="field-label">行く日（カレンダーに出ます）</div>
+        <div class="row">
+          <input class="date" type="date" min="${START}" max="${END}" value="${esc(churchDay() || '')}" id="in-${t.id}-date" aria-label="行く日">
+          <button class="btn" data-act="church" data-id="${t.id}">保存</button>
+        </div>`;
+    }
+    body += `</div>`;
+  }
+
+  return `
+    <section class="box task" id="task-${t.id}" style="--c:${c}; --c-dim:${c}55">
+      <div class="task-top">${subjTag(t.subj)}<span class="task-name">${esc(t.name)}</span>${done ? '<span class="badge">✓ 完了！</span>' : ''}</div>
+      ${t.note ? `<div class="note">${esc(t.note)}</div>` : ''}
+      ${body}
+    </section>`;
+}
+
+function renderCal() {
+  if (!selDay) selDay = inRange(TODAY) ? TODAY : START;
+  // 表示は START の週の日曜日〜 END の週の土曜日
+  let first = START; while (parseYmd(first).getDay() !== 0) first = addDays(first, -1);
+  let last = END; while (parseYmd(last).getDay() !== 6) last = addDays(last, 1);
+  let cells = '';
+  for (let d = first; d <= last; d = addDays(d, 1)) {
+    const day = parseYmd(d).getDate();
+    const showMonth = day === 1 || d === first;
+    if (!inRange(d)) { cells += `<div class="day out">${showMonth ? `<span class="m">${parseYmd(d).getMonth()+1}月</span>` : ''}${day}</div>`; continue; }
+    const v = D(d);
+    const cls = ['day', d === TODAY ? 'today' : '', d === selDay ? 'sel' : '', EVENTS[d] ? 'ev' : '', churchDay() === d ? 'church' : ''].join(' ');
+    cells += `<button class="${cls}" data-act="sel" data-day="${d}">${showMonth ? `<span class="m">${parseYmd(d).getMonth()+1}月</span>` : ''}${day}
+      <span class="dots">${HABITS.map(h => `<i class="${v[h.id] ? h.dot : ''}"></i>`).join('')}</span></button>`;
+  }
+  // 習慣の日数
+  let days = 0; const cnt = {}; HABITS.forEach(h => cnt[h.id] = 0);
+  for (let d = START; d <= END && d <= TODAY; d = addDays(d, 1)) {
+    days++; HABITS.forEach(h => { if (D(d)[h.id]) cnt[h.id]++; });
+  }
+  const evs = eventsOf(selDay);
+  return `
+    <section class="box">
+      <div class="cal-head">${'日月火水木金土'.split('').map(w => `<div>${w}</div>`).join('')}</div>
+      <div class="cal">${cells}</div>
+      <div class="legend"><span style="--lc:#00e5ff">ニュース</span><span style="--lc:#b26bff">新聞</span><span style="--lc:#39ff6a">お手伝い</span><span style="--lc:#ff2ee6">学校の予定</span><span style="--lc:transparent">⛪ 教会</span></div>
+    </section>
+    <section class="box">
+      <h2>${md(selDay)}（${wd(selDay)}）${selDay === TODAY ? '・今日' : ''}</h2>
+      ${evs.map(e => `<div class="event ${e.c?'church':''}"><span class="dot"></span>${esc(e.t)}</div>`).join('')}
+      <div style="margin-top:${evs.length ? 10 : 0}px">${selDay > TODAY ? '<div class="muted">まだ先の日です</div>' : habitChecks(selDay)}</div>
+    </section>
+    <section class="box"><h2>続けた日数（${md(START)}〜今日 ${days}日）</h2>
+      <div class="stats">${HABITS.map(h => `<div class="stat"><b>${cnt[h.id]}</b><span>${esc(h.label.replace('（できたら）',''))}</span></div>`).join('')}</div>
+    </section>`;
+}
+
+// ============================================================
+// 操作
+// ============================================================
+document.querySelector('nav').addEventListener('click', e => {
+  const b = e.target.closest('button[data-tab]');
+  if (!b) return;
+  tab = b.dataset.tab;
+  try { localStorage.setItem(TAB_KEY, tab); } catch (_) {}
+  render(); window.scrollTo(0, 0);
+});
+
+let popArmed = null, popTimer = null;
+
+view.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act, id = el.dataset.id;
+  const t = TASKS.find(x => x.id === id);
+
+  if (act === 'goto') {
+    tab = 'tasks'; render();
+    const card = document.getElementById('task-' + id);
+    if (card) card.scrollIntoView({ block:'start' });
+  } else if (act === 'sel') {
+    selDay = el.dataset.day; render();
+  } else if (act === 'habit') {
+    const day = el.dataset.day, h = el.dataset.h;
+    send('day:' + day, { op:'merge', patch:{ [h]: !D(day)[h] } });
+  } else if (act === 'step') {
+    const k = 's' + el.dataset.i;
+    send('task:' + id, { op:'merge', patch:{ [k]: !T(id)[k] } });
+  } else if (act === 'first') {
+    const v = readInt(`in-${id}-first`, 0, t.total); if (v == null) return;
+    send('task:' + id, { op:'merge', patch:{ first: v } }, '保存しました ✓');
+  } else if (act === 'pct') {
+    const v = readInt(`in-${id}-p`, 0, 100); if (v == null) return;
+    send('task:' + id, { op:'merge', patch:{ p: v } }, '保存しました ✓');
+  } else if (act === 'score') {
+    const n = readInt(`in-${id}-n`, 1, 1000, '問題数'); if (n == null) return;
+    const c = readInt(`in-${id}-c`, 0, n, '正解の数'); if (c == null) return;
+    send('task:' + id, { op:'push', field:'scores', item:{ d: TODAY, c, n } }, `記録しました：${Math.round(c/n*100)}% ✓`);
+  } else if (act === 'pop') {
+    // 誤タップ防止：2回押しで消す
+    if (popArmed !== id) {
+      popArmed = id; el.textContent = 'もう一度押すと消えます';
+      clearTimeout(popTimer); popTimer = setTimeout(() => { popArmed = null; render(); }, 3000);
+      return;
+    }
+    popArmed = null; clearTimeout(popTimer);
+    send('task:' + id, { op:'pop', field:'scores' }, '最後の記録を消しました');
+  } else if (act === 'church') {
+    const name = document.getElementById(`in-${id}-church`).value.trim().slice(0, 40);
+    const date = document.getElementById(`in-${id}-date`).value;
+    if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !inRange(date))) { toast(`${md(START)}〜${md(END)}の日にしてください`); return; }
+    const patch = { church: name, date: date };
+    if (name) patch.s0 = true;
+    if (date) patch.s1 = true;
+    send('task:' + id, { op:'merge', patch }, '保存しました ✓');
+  }
+});
+
+function readInt(inputId, min, max, label) {
+  const el = document.getElementById(inputId);
+  const raw = String(el.value).replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).trim();
+  const name = label ? label + 'に' : '';
+  if (raw === '' || !/^-?\d+(\.\d+)?$/.test(raw)) { toast(`${name}数字を入れてください`); return null; }
+  const v = Number(raw);
+  if (!Number.isInteger(v)) { toast('整数で入れてください（小数点は使えません）'); return null; }
+  if (v < min) { toast(`${min}以上にしてください`); return null; }
+  if (v > max) { toast(`上限は${max}です`); return null; }
+  return v;
+}
+
+// 画面を先に変えて（楽観的更新）、裏で保存する。失敗したら元に戻す
+function applyLocal(key, body) {
+  const cur = JSON.parse(JSON.stringify(data[key] || {}));
+  if (body.op === 'merge') Object.assign(cur, body.patch);
+  else if (body.op === 'push') (cur[body.field] = Array.isArray(cur[body.field]) ? cur[body.field] : []).push(body.item);
+  else if (body.op === 'pop' && Array.isArray(cur[body.field])) cur[body.field].pop();
+  data[key] = cur;
+}
+
+let queue = Promise.resolve();
+function send(key, body, okMsg) {
+  const before = JSON.parse(JSON.stringify(data));
+  applyLocal(key, body);
+  render();
+  pending++; setSync();
+  queue = queue.then(async () => {
+    try {
+      // Content-Typeを付けずsimple requestにする（GASはCORSプリフライト非対応）
+      const res = await fetch(GAS_URL, { method:'POST', body: JSON.stringify(Object.assign({ key }, body)) });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || '保存エラー');
+      pending--;
+      if (pending === 0) { data = json.data; saveCache(); render(); }
+      if (okMsg) toast(okMsg);
+    } catch (err) {
+      pending--;
+      data = before; render();
+      toast('保存に失敗しました：' + errMsg(err));
+    }
+    setSync();
+  });
+}
+
+function setSync(text) {
+  document.getElementById('sync').textContent = text != null ? text : (pending > 0 ? '保存中…' : '');
+}
+
+// ============================================================
+// 読み込み
+// ============================================================
+function saveCache() { try { localStorage.setItem(CACHE_KEY, JSON.stringify(data)); } catch (_) {} }
+function loadCache() {
+  try { const p = JSON.parse(localStorage.getItem(CACHE_KEY)); return p && typeof p === 'object' && !Array.isArray(p) ? p : null; }
+  catch (_) { return null; }
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  try { const s = localStorage.getItem(TAB_KEY); if (['today','tasks','cal'].includes(s)) tab = s; } catch (_) {}
+  if (!GAS_URL) {
+    view.innerHTML = `<div class="setup">まだ準備中です。<br><b>DEPLOY.md</b> の手順でGASをデプロイして、<br>URLを <b>index.html の GAS_URL</b> に貼り付けてください。</div>`;
+    return;
+  }
+  const cached = loadCache();
+  if (cached) { data = cached; render(); setSync('更新中…'); }
+  const slow = setTimeout(() => { if (!cached) view.innerHTML = '<div class="loading">読み込み中…<br>少し時間がかかっています…</div>'; }, 5000);
+  try {
+    const res = await fetch(GAS_URL, { cache:'no-store' });
+    const json = await res.json();
+    if (!json.success) throw new Error(json.error || '取得エラー');
+    if (pending === 0) {
+      const changed = JSON.stringify(json.data) !== JSON.stringify(data);
+      data = json.data; saveCache();
+      if (changed || !cached) render();
+    }
+    setSync();
+  } catch (err) {
+    if (cached) { setSync('最新の状態を取得できませんでした（前回の表示のままです）'); }
+    else view.innerHTML = `<div class="loading">読み込みに失敗しました<br>${esc(errMsg(err))}</div>`;
+  } finally {
+    clearTimeout(slow);
+  }
+});
+
+function errMsg(e) {
+  if (e instanceof TypeError) return '通信エラーです。電波を確認してください';
+  return (e && e.message) ? e.message : '不明なエラー';
+}
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+let toastTimer = null;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+}
+</script>
+</body>
+</html>
