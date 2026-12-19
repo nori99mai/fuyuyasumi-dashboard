@@ -67,7 +67,6 @@ header p { margin-top:4px; font-size:0.75rem; color:var(--text-muted); }
 .check.on { border-color:rgba(57,255,106,0.45); }
 .check.on .mark { background:var(--good); border-color:var(--good); color:#05070d; box-shadow:0 0 10px rgba(57,255,106,0.6); }
 .check .tag { font-size:0.68rem; color:var(--text-muted); margin-left:auto; flex:none; }
-.check:disabled { opacity:0.6; }
 
 /* ── 予定 ── */
 .event { display:flex; gap:8px; align-items:center; font-size:0.9rem; padding:4px 0; }
@@ -190,6 +189,8 @@ const START = '2026-12-19';
 const END = '2027-01-08';
 const TEST_DAY = '2027-01-08';
 const PASS = 60; // 基礎学力テストの合格ライン
+const MAX_NAME = 40; // 教会の名前の最大文字数（Code.gs と揃える）
+const FETCH_TIMEOUT = 25000; // 通信が返ってこない時に諦めるまでの時間（ミリ秒）
 
 const SUBJ_COLORS = {
   '国語':'#ff5fa2', '数学':'#22e07a', '英語':'#b26bff', '聖書':'#ffb020',
@@ -209,19 +210,19 @@ const TASKS = [
   { id:'eprint', subj:'英語', name:'基礎学力テスト勉強用プリント', type:'pct',
     note:'最初の英語の授業で提出' },
   { id:'bible', subj:'聖書', name:'教会礼拝出席レポート', type:'steps',
-    steps:['行く教会を調べる','日時を決める','教会に行く','レポートを書く'], church:true,
+    steps:['行く教会を調べる','日時を決める','教会に行く','レポートを書く'], numbered:true, church:true,
     note:'学校で配られた用紙に書く。1月最初の聖書の授業で提出' },
   { id:'sci', subj:'理科', name:'今習っている分野の復習', type:'pct', note:'3学期に備えて' },
   { id:'classi', subj:'技術', name:'歌詞打ちリクエストをClassiのアンケートで入力', type:'steps', steps:['入力した'] },
-  { id:'jump', subj:'保体', name:'縄跳び', type:'steps', steps:['縄跳びを用意する','連続2分間跳び','二重跳び'],
+  { id:'jump', subj:'保体', name:'縄跳び', type:'steps', steps:['縄跳びを用意する','連続2分間跳び','二重跳び'], numbered:true,
     note:'3学期の授業で実施' },
   { id:'manga', subj:'情報', name:'友達の「4コマ作品」を3つ見る', type:'steps', steps:['1つ目','2つ目','3つ目'] },
 ];
 
 const HABITS = [
-  { id:'news',  subj:'社会', label:'ニュースを見た', dot:'n' },
-  { id:'paper', subj:'社会', label:'新聞を読んだ（できたら）', dot:'p' },
-  { id:'help',  subj:'家庭', label:'家のお手伝いをした', dot:'h' },
+  { id:'news',  subj:'社会', label:'ニュースを見た', short:'ニュース', dot:'n' },
+  { id:'paper', subj:'社会', label:'新聞を読んだ（できたら）', short:'新聞', dot:'p' },
+  { id:'help',  subj:'家庭', label:'家のお手伝いをした', short:'お手伝い', dot:'h' },
 ];
 
 const EVENTS = {
@@ -239,15 +240,18 @@ const EVENTS = {
 const CACHE_KEY = 'fuyuyasumi_dashboard_cache_v1';
 const TAB_KEY = 'fuyuyasumi_dashboard_tab_v1';
 let data = {};          // { 'task:kanji': {...}, 'day:2026-12-23': {...} }
+let serverData = {};    // 最後にサーバー（またはキャッシュ）から受け取った状態。保存に失敗した時の戻り先
 let pending = 0;        // 送信中の件数
 let tab = 'today';
 let selDay = null;
-const TODAY = (() => {
-  const q = new URLSearchParams(location.search).get('today');
+// ?today=YYYY-MM-DD は動作確認用（指定が無ければ端末の今日）
+function computeToday() {
+  const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+  const q = local ? new URLSearchParams(location.search).get('today') : null;
   if (q && /^\d{4}-\d{2}-\d{2}$/.test(q)) return q;
-  const d = new Date();
-  return ymd(d);
-})();
+  return ymd(new Date());
+}
+let TODAY = computeToday();
 
 function ymd(d) {
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -255,9 +259,45 @@ function ymd(d) {
 function parseYmd(s) { const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); }
 function addDays(s, n) { const d = parseYmd(s); d.setDate(d.getDate()+n); return ymd(d); }
 function diffDays(a, b) { return Math.round((parseYmd(b) - parseYmd(a)) / 86400000); }
-function md(s) { const d = parseYmd(s); return `${d.getMonth()+1}/${d.getDate()}`; }
+function md(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '?';
+  const d = parseYmd(s); return `${d.getMonth()+1}/${d.getDate()}`;
+}
 function wd(s) { return '日月火水木金土'[parseYmd(s).getDay()]; }
 function inRange(s) { return s >= START && s <= END; }
+
+// サーバー・端末キャッシュから来た値は、決まった名前・型のものだけ残す（数値の欄に文字が入っていても表示しない）
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const isInt = (v, min, max) => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+const TASK_SCHEMA = {
+  first: v => isInt(v, 0, 100), p: v => isInt(v, 0, 100),
+  s0: v => typeof v === 'boolean', s1: v => typeof v === 'boolean', s2: v => typeof v === 'boolean', s3: v => typeof v === 'boolean',
+  church: v => typeof v === 'string' && v.length <= MAX_NAME,
+  date: v => v === '' || (typeof v === 'string' && DATE_RE.test(v)),
+};
+function sanitize(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  TASKS.forEach(t => {
+    const v = raw['task:' + t.id];
+    if (!v || typeof v !== 'object') return;
+    const o = {};
+    Object.keys(TASK_SCHEMA).forEach(k => { if (TASK_SCHEMA[k](v[k])) o[k] = v[k]; });
+    if (Array.isArray(v.scores)) {
+      o.scores = v.scores.filter(x => x && typeof x === 'object' && DATE_RE.test(x.d) && isInt(x.n, 1, 1000) && isInt(x.c, 0, x.n))
+        .map(x => ({ d: x.d, c: x.c, n: x.n }));
+    }
+    out['task:' + t.id] = o;
+  });
+  for (let d = START; d <= END; d = addDays(d, 1)) {
+    const v = raw['day:' + d];
+    if (!v || typeof v !== 'object') continue;
+    const o = {};
+    HABITS.forEach(h => { if (typeof v[h.id] === 'boolean') o[h.id] = v[h.id]; });
+    out['day:' + d] = o;
+  }
+  return out;
+}
 
 const T = id => data['task:'+id] || {};
 const D = day => data['day:'+day] || {};
@@ -318,11 +358,35 @@ function eventsOf(day) {
 // ============================================================
 const view = document.getElementById('view');
 
+// 入力途中の値（まだ保存していないもの）。保存の返事で画面を描き直しても消さないために覚えておく
+const dirty = {};
+view.addEventListener('input', e => { if (e.target.id) dirty[e.target.id] = e.target.value; });
+function clearDirty(prefix) { Object.keys(dirty).forEach(k => { if (k.startsWith(prefix)) delete dirty[k]; }); }
+
+// 裏の処理（保存の返事・再読み込み）からの描き直し。入力中は描き直すとキーボードが閉じるので、入力欄から離れるまで待つ
+let deferred = false;
+function softRender() {
+  const a = document.activeElement;
+  if (a && view.contains(a) && a.tagName === 'INPUT') { deferred = true; return; }
+  render();
+}
+view.addEventListener('focusout', e => {
+  if (e.relatedTarget && view.contains(e.relatedTarget) && e.relatedTarget.tagName === 'BUTTON') return;
+  setTimeout(() => {
+    if (deferred && !(document.activeElement && view.contains(document.activeElement) && document.activeElement.tagName === 'INPUT')) render();
+  }, 0);
+});
+
 function render() {
+  deferred = false;
+  popArmed = null; clearTimeout(popTimer);
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  const focusId = document.activeElement && view.contains(document.activeElement) ? document.activeElement.id : '';
   if (tab === 'today') view.innerHTML = renderToday();
   else if (tab === 'tasks') view.innerHTML = renderTasks();
   else view.innerHTML = renderCal();
+  Object.keys(dirty).forEach(id => { const el = document.getElementById(id); if (el) el.value = dirty[id]; });
+  if (focusId) { const el = document.getElementById(focusId); if (el) el.focus({ preventScroll: true }); }
 }
 
 function subjTag(s) { return `<span class="subj" style="--c:${SUBJ_COLORS[s]||'#8d96b8'}">${esc(s)}</span>`; }
@@ -341,7 +405,7 @@ function renderToday() {
   const pct = Math.round(total * 100);
   let countHtml;
   if (left > 0) countHtml = `<div class="count-label">基礎学力テスト（1/8 金）まで</div><div class="count-num">あと ${left}<small>日</small></div>`;
-  else if (left === 0) countHtml = `<div class="count-label">今日は</div><div class="count-num" style="font-size:1.8rem">基礎学力テスト！</div><div class="count-sub">60点以上で合格。がんばれ！</div>`;
+  else if (left === 0) countHtml = `<div class="count-label">今日は</div><div class="count-num" style="font-size:1.8rem">基礎学力テスト！</div><div class="count-sub">${PASS}点以上で合格。がんばれ！</div>`;
   else countHtml = `<div class="count-label">基礎学力テスト</div><div class="count-num" style="font-size:1.8rem">おつかれさま！</div>`;
 
   const evs = eventsOf(TODAY);
@@ -427,12 +491,12 @@ function renderTask(t) {
   } else {
     body = `<div class="stage">` + t.steps.map((s, i) => `
       <button class="check ${v['s'+i] ? 'on' : ''}" data-act="step" data-id="${t.id}" data-i="${i}">
-        <span class="mark">✓</span><span>${t.steps.length > 1 && t.id !== 'manga' ? (i+1)+'. ' : ''}${esc(s)}</span>
+        <span class="mark">✓</span><span>${t.numbered ? (i+1)+'. ' : ''}${esc(s)}</span>
       </button>`).join('');
     if (t.church) {
       body += `
         <div class="field-label">行く教会</div>
-        <input class="txt" maxlength="40" value="${esc(v.church || '')}" id="in-${t.id}-church" placeholder="教会の名前" aria-label="行く教会">
+        <input class="txt" maxlength="${MAX_NAME}" value="${esc(v.church || '')}" id="in-${t.id}-church" placeholder="教会の名前" aria-label="行く教会">
         <div class="field-label">行く日（カレンダーに出ます）</div>
         <div class="row">
           <input class="date" type="date" min="${START}" max="${END}" value="${esc(churchDay() || '')}" id="in-${t.id}-date" aria-label="行く日">
@@ -482,8 +546,8 @@ function renderCal() {
       ${evs.map(e => `<div class="event ${e.c?'church':''}"><span class="dot"></span>${esc(e.t)}</div>`).join('')}
       <div style="margin-top:${evs.length ? 10 : 0}px">${selDay > TODAY ? '<div class="muted">まだ先の日です</div>' : habitChecks(selDay)}</div>
     </section>
-    <section class="box"><h2>続けた日数（${md(START)}〜今日 ${days}日）</h2>
-      <div class="stats">${HABITS.map(h => `<div class="stat"><b>${cnt[h.id]}</b><span>${esc(h.label.replace('（できたら）',''))}</span></div>`).join('')}</div>
+    <section class="box"><h2>やった日数（${md(START)}〜今日 ${days}日）</h2>
+      <div class="stats">${HABITS.map(h => `<div class="stat"><b>${cnt[h.id]}</b><span>${esc(h.short)}</span></div>`).join('')}</div>
     </section>`;
 }
 
@@ -495,6 +559,7 @@ document.querySelector('nav').addEventListener('click', e => {
   if (!b) return;
   tab = b.dataset.tab;
   try { localStorage.setItem(TAB_KEY, tab); } catch (_) {}
+  Object.keys(dirty).forEach(k => delete dirty[k]); // タブを移ったら、保存していない入力は捨てる
   render(); window.scrollTo(0, 0);
 });
 
@@ -505,8 +570,11 @@ view.addEventListener('click', e => {
   if (!el) return;
   const act = el.dataset.act, id = el.dataset.id;
   const t = TASKS.find(x => x.id === id);
+  const now = computeToday();
+  if (now !== TODAY) { TODAY = now; selDay = null; render(); toast('日付が変わりました'); return; }
 
   if (act === 'goto') {
+    Object.keys(dirty).forEach(k => delete dirty[k]);
     tab = 'tasks'; render();
     const card = document.getElementById('task-' + id);
     if (card) card.scrollIntoView({ block:'start' });
@@ -520,37 +588,43 @@ view.addEventListener('click', e => {
     send('task:' + id, { op:'merge', patch:{ [k]: !T(id)[k] } });
   } else if (act === 'first') {
     const v = readInt(`in-${id}-first`, 0, t.total); if (v == null) return;
-    send('task:' + id, { op:'merge', patch:{ first: v } }, '保存しました ✓');
+    save(id, { op:'merge', patch:{ first: v } }, '保存しました ✓');
   } else if (act === 'pct') {
     const v = readInt(`in-${id}-p`, 0, 100); if (v == null) return;
-    send('task:' + id, { op:'merge', patch:{ p: v } }, '保存しました ✓');
+    save(id, { op:'merge', patch:{ p: v } }, '保存しました ✓');
   } else if (act === 'score') {
     const n = readInt(`in-${id}-n`, 1, 1000, '問題数'); if (n == null) return;
     const c = readInt(`in-${id}-c`, 0, n, '正解の数'); if (c == null) return;
-    send('task:' + id, { op:'push', field:'scores', item:{ d: TODAY, c, n } }, `記録しました：${Math.round(c/n*100)}% ✓`);
+    save(id, { op:'push', field:'scores', item:{ d: TODAY, c, n } }, `記録しました：${Math.round(c/n*100)}% ✓`);
   } else if (act === 'pop') {
+    if (busy.has(id)) return;
     // 誤タップ防止：2回押しで消す
     if (popArmed !== id) {
       popArmed = id; el.textContent = 'もう一度押すと消えます';
-      clearTimeout(popTimer); popTimer = setTimeout(() => { popArmed = null; render(); }, 3000);
+      clearTimeout(popTimer);
+      popTimer = setTimeout(() => {
+        popArmed = null;
+        const b = view.querySelector(`[data-act="pop"][data-id="${id}"]`);
+        if (b) b.textContent = '最後の記録を消す';
+      }, 3000);
       return;
     }
     popArmed = null; clearTimeout(popTimer);
-    send('task:' + id, { op:'pop', field:'scores' }, '最後の記録を消しました');
+    save(id, { op:'pop', field:'scores' }, '最後の記録を消しました');
   } else if (act === 'church') {
-    const name = document.getElementById(`in-${id}-church`).value.trim().slice(0, 40);
+    const name = document.getElementById(`in-${id}-church`).value.trim().slice(0, MAX_NAME);
     const date = document.getElementById(`in-${id}-date`).value;
     if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !inRange(date))) { toast(`${md(START)}〜${md(END)}の日にしてください`); return; }
     const patch = { church: name, date: date };
     if (name) patch.s0 = true;
     if (date) patch.s1 = true;
-    send('task:' + id, { op:'merge', patch }, '保存しました ✓');
+    save(id, { op:'merge', patch }, '保存しました ✓');
   }
 });
 
 function readInt(inputId, min, max, label) {
   const el = document.getElementById(inputId);
-  const raw = String(el.value).replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).trim();
+  const raw = String(el.value).replace(/[０-９－．]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/[−ー]/g, '-').trim();
   const name = label ? label + 'に' : '';
   if (raw === '' || !/^-?\d+(\.\d+)?$/.test(raw)) { toast(`${name}数字を入れてください`); return null; }
   const v = Number(raw);
@@ -569,28 +643,63 @@ function applyLocal(key, body) {
   data[key] = cur;
 }
 
+// 課題の「保存・記録・消す」用：同じ課題の保存が終わるまで次を受け付けない（連打で二重記録しない）。
+// 成功したら、その課題の入力途中の値は破棄する
+const busy = new Set();
+function save(id, body, okMsg) {
+  if (busy.has(id)) return;
+  busy.add(id);
+  send('task:' + id, body, okMsg).then(ok => {
+    busy.delete(id);
+    if (ok) { clearDirty(`in-${id}-`); softRender(); }
+  });
+}
+
 let queue = Promise.resolve();
 function send(key, body, okMsg) {
-  const before = JSON.parse(JSON.stringify(data));
+  const before = clone(data);
   applyLocal(key, body);
   render();
   pending++; setSync();
   queue = queue.then(async () => {
+    let ok = false;
     try {
       // Content-Typeを付けずsimple requestにする（GASはCORSプリフライト非対応）
-      const res = await fetch(GAS_URL, { method:'POST', body: JSON.stringify(Object.assign({ key }, body)) });
-      const json = await res.json();
-      if (!json.success) throw new Error(json.error || '保存エラー');
+      const json = await callApi({ method:'POST', body: JSON.stringify(Object.assign({ key }, body)) });
       pending--;
-      if (pending === 0) { data = json.data; saveCache(); render(); }
+      serverData = sanitize(json.data);
+      if (pending === 0) { data = clone(serverData); saveCache(); softRender(); }
       if (okMsg) toast(okMsg);
+      ok = true;
     } catch (err) {
+      console.error('save failed', key, err);
       pending--;
-      data = before; render();
+      // 送信が残っていればこの操作の前の状態へ、全部終わったなら最後に確認できたサーバーの状態へ戻す
+      data = pending === 0 ? clone(serverData) : before;
+      render();
       toast('保存に失敗しました：' + errMsg(err));
+      // サーバー側では保存できていた（返事だけ失われた）場合に備えて、取り直す
+      if (pending === 0) setTimeout(() => loadData(true), 0);
     }
     setSync();
+    return ok;
   });
+  return queue;
+}
+
+// GASへの通信。返ってこない時は FETCH_TIMEOUT で諦める。JSON以外（エラーページ等）が返ったら日本語で知らせる
+async function callApi(opts) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT);
+  try {
+    const res = await fetch(GAS_URL, Object.assign({ signal: ctrl.signal }, opts));
+    let json;
+    try { json = await res.json(); } catch (_) { throw new Error('サーバーから想定外の返事がありました'); }
+    if (!json || !json.success) throw new Error((json && json.error) || 'サーバーエラー');
+    return json;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function setSync(text) {
@@ -602,38 +711,59 @@ function setSync(text) {
 // ============================================================
 function saveCache() { try { localStorage.setItem(CACHE_KEY, JSON.stringify(data)); } catch (_) {} }
 function loadCache() {
-  try { const p = JSON.parse(localStorage.getItem(CACHE_KEY)); return p && typeof p === 'object' && !Array.isArray(p) ? p : null; }
+  try { const p = JSON.parse(localStorage.getItem(CACHE_KEY)); return p && typeof p === 'object' && !Array.isArray(p) ? sanitize(p) : null; }
   catch (_) { return null; }
 }
 
-document.addEventListener('DOMContentLoaded', async () => {
+document.addEventListener('DOMContentLoaded', () => {
   try { const s = localStorage.getItem(TAB_KEY); if (['today','tasks','cal'].includes(s)) tab = s; } catch (_) {}
   if (!GAS_URL) {
     view.innerHTML = `<div class="setup">まだ準備中です。<br><b>DEPLOY.md</b> の手順でGASをデプロイして、<br>URLを <b>index.html の GAS_URL</b> に貼り付けてください。</div>`;
     return;
   }
   const cached = loadCache();
-  if (cached) { data = cached; render(); setSync('更新中…'); }
+  if (cached) { data = cached; serverData = clone(cached); render(); }
+  loadData(!!cached);
+});
+
+// ホーム画面のアプリは開きっぱなしになりやすい。戻ってきた時に日付と最新の状態を取り直す
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !GAS_URL) return;
+  const now = computeToday();
+  if (now !== TODAY) { TODAY = now; selDay = null; render(); }
+  loadData(true);
+});
+
+let loading = false;
+async function loadData(cached) {
+  if (loading) return;
+  loading = true;
+  if (cached) setSync('更新中…');
   const slow = setTimeout(() => { if (!cached) view.innerHTML = '<div class="loading">読み込み中…<br>少し時間がかかっています…</div>'; }, 5000);
   try {
-    const res = await fetch(GAS_URL, { cache:'no-store' });
-    const json = await res.json();
-    if (!json.success) throw new Error(json.error || '取得エラー');
+    const json = await callApi({ cache:'no-store' });
     if (pending === 0) {
-      const changed = JSON.stringify(json.data) !== JSON.stringify(data);
-      data = json.data; saveCache();
-      if (changed || !cached) render();
+      const fresh = sanitize(json.data);
+      serverData = clone(fresh);
+      const changed = JSON.stringify(fresh) !== JSON.stringify(data);
+      data = fresh; saveCache();
+      if (!cached) render(); else if (changed) softRender();
     }
     setSync();
   } catch (err) {
+    console.error('load failed', err);
     if (cached) { setSync('最新の状態を取得できませんでした（前回の表示のままです）'); }
     else view.innerHTML = `<div class="loading">読み込みに失敗しました<br>${esc(errMsg(err))}</div>`;
   } finally {
     clearTimeout(slow);
+    loading = false;
   }
-});
+}
+
+function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
 function errMsg(e) {
+  if (e && e.name === 'AbortError') return '時間がかかりすぎたので中止しました。もう一度試してください';
   if (e instanceof TypeError) return '通信エラーです。電波を確認してください';
   return (e && e.message) ? e.message : '不明なエラー';
 }
