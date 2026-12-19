@@ -495,8 +495,8 @@ function renderTask(t) {
       </button>`).join('');
     if (t.church) {
       body += `
-        <div class="field-label">行く教会</div>
-        <input class="txt" maxlength="${MAX_NAME}" value="${esc(v.church || '')}" id="in-${t.id}-church" placeholder="教会の名前" aria-label="行く教会">
+        <div class="field-label">行く教会（正式な名前は書かず、ぼかして書いてね）</div>
+        <input class="txt" maxlength="${MAX_NAME}" value="${esc(v.church || '')}" id="in-${t.id}-church" placeholder="例：近所の教会" aria-label="行く教会">
         <div class="field-label">行く日（カレンダーに出ます）</div>
         <div class="row">
           <input class="date" type="date" min="${START}" max="${END}" value="${esc(churchDay() || '')}" id="in-${t.id}-date" aria-label="行く日">
